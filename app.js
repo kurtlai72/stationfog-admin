@@ -1,5 +1,5 @@
-import * as api from "./api.js?v=41d809b56943";
-import * as words from "./words.js?v=41d809b56943";
+import * as api from "./api.js?v=ab09a2456412";
+import * as words from "./words.js?v=ab09a2456412";
 
 const live = api.env === "live";
 const root = document.querySelector("#app");
@@ -108,9 +108,9 @@ function table(heads, rows, empty) {
   if (!rows.length) return h("p", { class: "empty" }, empty);
   return h("div", { class: "scroll" }, h("table", {},
     h("thead", {}, h("tr", {}, heads.map((head) =>
-      h("th", { class: head.startsWith("#") && "num", scope: "col" }, head.replace("#", ""))))),
+      typeof head === "string" ? h("th", { class: head.startsWith("#") && "num", scope: "col" }, head.replace("#", "")) : head))),
     h("tbody", {}, rows.map((row) => h("tr", {}, row.map((cell, i) =>
-      h("td", { class: heads[i].startsWith("#") && "num" }, cell)))))));
+      h("td", { class: (typeof heads[i] === "string" ? heads[i].startsWith("#") : heads[i].classList.contains("num")) && "num" }, cell)))))));
 }
 const section = (title, note, ...children) =>
   h("section", {}, h("h2", {}, title), note && h("p", { class: "note" }, note), children);
@@ -189,6 +189,11 @@ async function overviewPage() {
           [words.placement(a.placement ?? "沒有標示"), number(a.impressions), a.rewards ? number(a.rewards) : "—"]), "這段時間沒有廣告紀錄"))),
     section("玩家用的版本", `最近 ${days} 天開過 App 的人`,
       table(["版本", "#人數"], o.versions.map((v) => [v.version, number(v.people)]), "還沒有紀錄")),
+    o.phones && h("div", { class: "two" },
+      section("玩家的手機", `最近 ${days} 天，1.7 以後的版本才有`,
+        table(["機型", "#人數"], o.phones.models.map((m) => [words.phone(m.name), number(m.people)]), "還沒有紀錄")),
+      section("系統版本", "決定最低支援到哪一版時看這裡",
+        table(["系統", "#人數"], o.phones.systems.map((s) => [s.name, number(s.people)]), "還沒有紀錄"))),
   ];
 }
 
@@ -238,19 +243,43 @@ async function reportsPage() {
 }
 
 let query = "";
+const list = { sort: "created_at", ascending: false, excluded: false, active: false };
 async function playersPage() {
   const results = h("div", {});
   let turn = 0;
   const search = async () => {
     const mine = ++turn;
-    const found = await api.read("players", { q: query });
+    const { players, total, hidden } = await api.read("players", { q: query, ...list });
     if (mine !== turn) return;
-    results.replaceChildren(table(["玩家", "#章", "最近打卡", "加入"], found.map((p) => [
-      h("span", {}, playerLink(p.player_id, p.nickname ?? "還沒取暱稱"), h("small", {}, p.player_id),
-        p.excluded && tag("自己人"), p.moderation === "pending" && tag("等複核", "warn")),
-      number(p.stamps), ago(p.last_checkin), date(p.created_at),
-    ]), query ? "找不到。可以輸入 6 碼玩家編號，或暱稱的一部分" : "還沒有玩家"),
-    found.length === 100 ? h("p", { class: "note" }, "只列最新的 100 位，請用搜尋縮小範圍。") : "");
+    const change = (next) => {
+      Object.assign(list, next);
+      return search().catch(fail);
+    };
+    const sorter = (name, key) => {
+      const on = list.sort === key;
+      return h("th", { class: key === "stamps" && "num", scope: "col", "aria-sort": on ? (list.ascending ? "ascending" : "descending") : "none" },
+        h("button", { type: "button", class: "sort", "data-sort": key,
+          onclick: async () => {
+            await change({ sort: key, ascending: on && !list.ascending });
+            results.querySelector(`[data-sort="${key}"]`)?.focus();
+          } }, name, h("i", { "aria-hidden": "true" }, on ? (list.ascending ? "↑" : "↓") : "↕")));
+    };
+    results.replaceChildren(
+      players.length || !query
+        ? table(["玩家", sorter("章", "stamps"), sorter("最近打卡", "last_checkin"), sorter("加入", "created_at")], players.map((p) => [
+          h("span", {}, playerLink(p.player_id, p.nickname ?? "還沒取暱稱"), h("small", {}, p.player_id),
+            p.excluded && tag("自己人"), p.moderation === "pending" && tag("等複核", "warn")),
+          number(p.stamps), ago(p.last_checkin), date(p.created_at),
+        ]), list.active ? "還沒有打過卡的玩家" : "還沒有玩家")
+        : h("p", { class: "empty" }, "找不到。可以輸入 6 碼玩家編號，或暱稱的一部分"),
+      total > players.length ? h("p", { class: "note" }, `共 ${number(total)} 位，這裡列前 ${players.length} 位。`) : "",
+      hidden ? h("p", { class: "note" }, `另有 ${number(hidden)} 位自己人沒列出來。`) : "",
+    );
+  };
+  const option = (id, label, key) => {
+    const box = h("input", { type: "checkbox", id, checked: list[key],
+      onchange: () => (list[key] = box.checked, search().catch(fail)) });
+    return h("div", { class: "check" }, box, h("label", { for: id }, label));
   };
   let timer;
   await search();
@@ -261,6 +290,7 @@ async function playersPage() {
         clearTimeout(timer);
         timer = setTimeout(() => search().catch(fail), 300);
       } }),
+    h("div", { class: "options" }, option("active", "只看打過卡的", "active"), option("own", "也列出自己人", "excluded")),
     results,
   ];
 }
@@ -279,6 +309,8 @@ async function playerPage(code) {
       ["好友", number(p.friends)],
       ["登入方式", p.sign_in ? words.signIn(p.sign_in) : "不明"],
       ["App 版本", p.app_version ?? "沒有紀錄"],
+      p.phone !== undefined && ["手機", p.phone ? words.phone(p.phone.model) : "沒有紀錄"],
+      p.phone !== undefined && ["系統版本", p.phone?.os ?? "沒有紀錄"],
       ["加入", moment(p.created_at)],
       ["最近打卡", p.last_checkin ? moment(p.last_checkin) : "從來沒有"],
       ["可收通知的裝置", number(p.devices)],

@@ -84,7 +84,13 @@ blockquote { margin: 0; font-size: 1.05rem; white-space: pre-wrap; overflow-wrap
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; font-size: .8rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.sort { display: inline-flex; align-items: center; gap: .25rem; min-height: 2.75rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sort i { font-style: normal; opacity: .55; }
+[aria-sort="ascending"], [aria-sort="descending"] { color: var(--ink); }
+[aria-sort="ascending"] i, [aria-sort="descending"] i { opacity: 1; }
+.options { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
 th, td { padding: .6rem .75rem .6rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { vertical-align: middle; }
 td { overflow-wrap: anywhere; }
 .num + td:not(.num), .num + th:not(.num) { padding-left: .75rem; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
