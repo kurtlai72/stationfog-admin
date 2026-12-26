@@ -1,5 +1,5 @@
-import * as api from "./api.js";
-import * as words from "./words.js";
+import * as api from "./api.js?v=41d809b56943";
+import * as words from "./words.js?v=41d809b56943";
 
 const live = api.env === "live";
 const root = document.querySelector("#app");
