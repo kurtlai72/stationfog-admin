@@ -80,24 +80,24 @@ export async function password(email, secret) {
 
 /** The authenticator already set up, or a new one with its picture to scan. */
 export async function secondFactor() {
-  const user = await auth("/user", { method: "GET", token: session.access });
+  const user = await auth("/user", { method: "GET", token: await token() });
   const factors = (user.factors ?? []).filter((f) => f.factor_type === "totp");
   const ready = factors.find((f) => f.status === "verified");
   if (ready) return { id: ready.id };
   // Left over from a setup that was never finished.
   for (const { id } of factors) {
-    await auth(`/factors/${id}`, { method: "DELETE", token: session.access });
+    await auth(`/factors/${id}`, { method: "DELETE", token: await token() });
   }
   const made = await auth("/factors", {
-    token: session.access,
+    token: await token(),
     body: { factor_type: "totp", friendly_name: "後台", issuer: env === "live" ? "站滿台灣後台" : "站滿台灣後台（測試）" },
   });
   return { id: made.id, picture: made.totp.qr_code, secret: made.totp.secret, link: made.totp.uri };
 }
 
 export async function verify(factor, code) {
-  const { id } = await auth(`/factors/${factor}/challenge`, { token: session.access, body: {} });
-  keep(await auth(`/factors/${factor}/verify`, { token: session.access, body: { challenge_id: id, code } }));
+  const { id } = await auth(`/factors/${factor}/challenge`, { token: await token(), body: {} });
+  keep(await auth(`/factors/${factor}/verify`, { token: await token(), body: { challenge_id: id, code } }));
 }
 
 export async function signOut() {

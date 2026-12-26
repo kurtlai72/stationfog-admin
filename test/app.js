@@ -81,8 +81,21 @@ function confirmChange({ title, body, button, danger = false, op, input, done = 
   );
   dialog.showModal();
 }
-function fail(cause) {
-  if (cause.code === "unauthorized" || cause.code === "second_factor") {
+async function fail(cause) {
+  // The password is done and only the code is missing: ask for the code.
+  if (cause.code === "second_factor" && api.signedIn()) {
+    if (dialog.open) closeDialog();
+    try {
+      return await codePage();
+    } catch (problem) {
+      cause = problem;
+      if (cause.code !== "offline") {
+        await api.signOut();
+        cause = new api.Problem("unauthorized", "登入過期了，請重新登入");
+      }
+    }
+  }
+  if (cause.code === "unauthorized") {
     if (dialog.open) closeDialog();
     say(cause.message, true);
     return signInPage();
@@ -553,7 +566,7 @@ async function refresh() {
     root.querySelector('nav [aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
   } catch (cause) {
     if (mine !== turn) return;
-    fail(cause);
+    await fail(cause);
     if (root.querySelector(".loading")) {
       root.replaceChildren(h("div", { class: "door" }, h("p", {}, cause.message),
         h("button", { type: "button", onclick: refresh }, "再試一次"),
@@ -578,6 +591,7 @@ const step = (work) => async (event) => {
   try {
     await work();
   } catch (cause) {
+    if (cause.code === "unauthorized") return fail(cause);
     say(cause.message, true);
   }
   button.disabled = false;
@@ -603,17 +617,23 @@ function signInPage() {
 
 async function codePage() {
   const factor = await api.secondFactor();
-  const code = h("input", { type: "text", id: "code", inputmode: "numeric", autocomplete: "one-time-code", pattern: "[0-9]{6}", maxlength: 6, required: true });
+  const code = h("input", { type: "text", id: "code", inputmode: "numeric", autocomplete: "one-time-code", pattern: "[0-9]{6}", required: true });
+  // Some apps copy the code with a space in the middle.
+  code.addEventListener("input", () => {
+    const digits = code.value.replace(/\D/g, "").slice(0, 6);
+    if (digits !== code.value) code.value = digits;
+  });
   door(
     factor.picture && [
-      h("p", {}, "第一次登入，請用手機的驗證碼 App（1Password、Google Authenticator 都可以）掃這個圖。"),
+      h("p", {}, "第一次登入，請用手機的驗證碼 App（1Password、Google Authenticator 都可以）掃這個圖。如果重新打開這一頁，圖會換新的，要再掃一次。"),
       h("img", { class: "qr", alt: "驗證碼設定圖", src: factor.picture.startsWith("data:") ? factor.picture : `data:image/svg+xml,${encodeURIComponent(factor.picture)}` }),
       h("details", {}, h("summary", {}, "不能掃的話"), h("p", {}, h("a", { href: factor.link }, "在這台裝置開啟驗證碼 App")), h("p", {}, "或手動輸入：", h("code", {}, factor.secret))),
     ],
     h("form", { class: "form", onsubmit: step(async () => {
       await api.verify(factor.id, code.value);
       await refresh();
-    }) }, h("label", { for: "code" }, "驗證碼 App 上的 6 個數字"), code, h("button", { class: "primary" }, "確認")),
+    }) }, h("label", { for: "code" }, "驗證碼 App 上的 6 個數字"), code, h("button", { class: "primary" }, "確認"),
+      h("button", { type: "button", onclick: async () => (await api.signOut(), signInPage()) }, "用別的帳號登入")),
   );
   code.focus();
 }
@@ -623,7 +643,8 @@ if (top !== self) root.replaceChildren(h("p", {}, "請直接開啟後台。"));
 else {
   addEventListener("hashchange", () => (scrollTo(0, 0), refresh()));
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && api.signedIn() && !dialog.open && location.hash.match(/^(#overview|#system)?$/)) refresh();
+    // Not while signing in: people leave to fetch the code.
+    if (!document.hidden && root.querySelector("main") && !dialog.open && location.hash.match(/^(#overview|#system)?$/)) refresh();
   });
   refresh();
 }
