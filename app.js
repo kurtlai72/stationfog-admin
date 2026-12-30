@@ -1,5 +1,5 @@
-import * as api from "./api.js?v=ab09a2456412";
-import * as words from "./words.js?v=ab09a2456412";
+import * as api from "./api.js?v=56cff4d032f9";
+import * as words from "./words.js?v=56cff4d032f9";
 
 const live = api.env === "live";
 const root = document.querySelector("#app");
@@ -295,10 +295,56 @@ async function playersPage() {
   ];
 }
 
+/** Gives or takes back one of the two currencies. */
+function giveForm(p, currency, balance) {
+  const [unit, most] = { shells: ["貝殼", 2000], coins: ["印花", 20000] }[currency];
+  const amount = h("input", { type: "number", id: `${currency}-amount`, step: 1, min: -most, max: most, inputmode: "numeric", placeholder: "例如 30，收回填 -30" });
+  const note = h("input", { type: "text", id: `${currency}-note`, maxlength: 100, placeholder: "例如：付款成功但沒收到" });
+  return h("form", { class: "form", onsubmit: (event) => {
+    event.preventDefault();
+    const value = Number(amount.value);
+    const why = note.value.trim();
+    if (!Number.isInteger(value) || !value || !why) return say(`請填${unit}數和原因`, true);
+    if (balance + value < 0) return say(`最多只能收回 ${number(Math.max(balance, 0))} ${unit}`, true);
+    confirmChange({
+      title: value > 0 ? `送 ${value} ${unit}` : `收回 ${-value} ${unit}`,
+      body: h("p", {}, `給 ${p.nickname ?? p.player_id}，餘額從 ${number(balance)} 變成 ${number(balance + value)}。原因：${why}`),
+      button: value > 0 ? "送出" : "收回", danger: value < 0,
+      op: `give_${currency}`, input: { player_id: p.player_id, amount: value, note: why },
+    });
+  } },
+    h("label", { for: `${currency}-amount` }, `${unit}數`), amount,
+    h("label", { for: `${currency}-note` }, "原因（只有你看得到）"), note,
+    h("button", { class: "primary" }, "繼續"));
+}
+
+function mailForm(p) {
+  const message = h("textarea", { id: "mail-message", maxlength: 300, rows: 4, placeholder: "例如：謝謝你回報問題，這是一點心意。" });
+  const amount = h("input", { type: "number", id: "mail-coins", step: 1, min: 1, max: 20000, inputmode: "numeric", placeholder: "例如 100" });
+  return h("form", { class: "form", onsubmit: (event) => {
+    event.preventDefault();
+    const words = message.value.trim();
+    const coins = Number(amount.value);
+    if (!words) return say("請寫一段話", true);
+    if (!Number.isInteger(coins) || coins < 1 || coins > 20000) return say("印花要 1 到 20,000 個", true);
+    confirmChange({
+      title: `寄信並送 ${number(coins)} 印花`,
+      body: h("div", {},
+        h("p", {}, `給 ${p.nickname ?? p.player_id}。寄出後不能收回，對方 30 天內要按「領取」。`),
+        h("blockquote", {}, words)),
+      button: "寄出", op: "send_mail", input: { player_id: p.player_id, message: words, coins },
+    });
+  } },
+    h("label", { for: "mail-message" }, "寫給玩家的話（照你寫的顯示，不會翻譯）"), message,
+    h("label", { for: "mail-coins" }, "印花數"), amount,
+    h("button", { class: "primary" }, "繼續"));
+}
+
+const mailState = (mail) => h("span", {}, ...mail.claimed_at ? [time(mail.claimed_at), " 領了"]
+  : new Date(mail.expires_at) <= new Date() ? ["過期，沒有領"] : ["還沒領，", time(mail.expires_at), " 到期"]);
+
 async function playerPage(code) {
   const p = await api.read("player", { player_id: code });
-  const amount = h("input", { type: "number", id: "amount", step: 1, min: -2000, max: 2000, inputmode: "numeric", placeholder: "例如 30，收回填 -30" });
-  const note = h("input", { type: "text", id: "note", maxlength: 100, placeholder: "例如：付款成功但沒收到" });
   return [
     h("a", { class: "back", href: "#players" }, "回玩家列表"),
     h("h1", {}, p.nickname ?? "還沒取暱稱", " ", h("small", {}, p.player_id), p.excluded && tag("自己人")),
@@ -306,6 +352,7 @@ async function playerPage(code) {
       p.level !== null && ["等級", number(p.level)],
       ["章", number(p.stamps)],
       p.shells !== null && ["貝殼", number(p.shells)],
+      p.coins && ["印花", number(p.coins.balance)],
       ["好友", number(p.friends)],
       ["登入方式", p.sign_in ? words.signIn(p.sign_in) : "不明"],
       ["App 版本", p.app_version ?? "沒有紀錄"],
@@ -326,23 +373,16 @@ async function playerPage(code) {
     p.shells !== null && section("貝殼紀錄", null,
       table(["時間", "項目", "#貝殼"], p.ledger.map((l) =>
         [time(l.at), `${words.ledger(l.reason)}${l.reason === "purchase" ? `：${words.good(l.item)}` : ""}`, (l.amount > 0 ? "+" : "") + number(l.amount)]), "還沒有紀錄")),
-    me.features.gifts && section("補貝殼或收回", "只用在付款出錯這類情況。玩家的紀錄會顯示「官方調整」",
-      h("form", { class: "form", onsubmit: (event) => {
-        event.preventDefault();
-        const value = Number(amount.value);
-        const why = note.value.trim();
-        if (!Number.isInteger(value) || !value || !why) return say("請填貝殼數和原因", true);
-        if (p.shells + value < 0) return say(`最多只能收回 ${number(Math.max(p.shells, 0))} 貝殼`, true);
-        confirmChange({
-          title: value > 0 ? `送 ${value} 貝殼` : `收回 ${-value} 貝殼`,
-          body: h("p", {}, `給 ${p.nickname ?? p.player_id}，餘額從 ${number(p.shells)} 變成 ${number(p.shells + value)}。原因：${why}`),
-          button: value > 0 ? "送出" : "收回", danger: value < 0,
-          op: "give_shells", input: { player_id: p.player_id, amount: value, note: why },
-        });
-      } },
-        h("label", { for: "amount" }, "貝殼數"), amount,
-        h("label", { for: "note" }, "原因（只有你看得到）"), note,
-        h("button", { class: "primary" }, "繼續"))),
+    me.features.gifts && section("補貝殼或收回", `玩家現在看不到貝殼：App 還沒開賣貝殼，所以不顯示餘額，也不能用。想送禮物請用${me.features.mail ? "信箱送印花" : "下面的「補印花或收回」"}。`, giveForm(p, "shells", p.shells)),
+    me.features.mail && section("信箱", "送一段話和印花。玩家會收到手機通知（沒關掉的話），在「我」的信箱按「領取」才會拿到",
+      p.coins && p.mailbox ? mailForm(p) : h("p", {}, "這位玩家的 App 還沒有信箱，更新到有信箱的版本並打開一次後就能寄。"),
+      p.mails.length > 0 && table(["寄出", "內容", "#印花", "領取"], p.mails.map((m) =>
+        [time(m.sent_at), m.message, number(m.coins), mailState(m)]), "")),
+    p.coins && section("印花紀錄", `從 ${number(p.coins.converted)} 個碎片換過來。打卡、任務和廣告賺的，跟貝殼分開算`,
+      table(["時間", "項目", "#印花"], p.coin_ledger.map((l) =>
+        [time(l.at), `${words.coin(l.reason)}${l.item ? `：${words.good(l.item)}` : ""}`, (l.amount > 0 ? "+" : "") + number(l.amount)]), "還沒有紀錄")),
+    p.coins ? section("補印花或收回", "玩家的紀錄會顯示「官方調整」", giveForm(p, "coins", p.coins.balance))
+      : me.features.coins && section("補印花或收回", "這位玩家還沒開始用印花。對方更新到 1.7 以後的版本，並打開一次 App 就能補。"),
     p.names.length > 0 && section("用過的暱稱", null, table(["暱稱", "換掉的時間"], p.names.map((n) => [n.nickname, time(n.replaced_at)]), "")),
     section("管理", null, h("div", { class: "row" },
       h("button", { type: "button", onclick: () => confirmChange({
@@ -380,8 +420,8 @@ function state(item) {
   return now > new Date(item.ends_at) ? tag("已結束") : tag("進行中", "good");
 }
 /** A form in the dialog that sends itself. */
-function editDialog(title, op, fields, values, done) {
-  const save = h("button", { class: "primary" }, "儲存");
+function editDialog(title, op, fields, values, done, { button = "儲存", danger = false } = {}) {
+  const save = h("button", { class: danger ? "danger" : "primary" }, button);
   dialog.replaceChildren(
     h("p", { class: "where" }, live ? "正式版，玩家會看到" : "測試版"),
     h("h2", {}, title),
@@ -516,6 +556,81 @@ async function shopPage() {
       time(p.signed_at), p.player_id ? playerLink(p.player_id, p.nickname) : "帳號已刪除", number(p.shells),
       h("span", { class: "tags" }, p.refunded ? tag("已退款", "warn") : tag("成功", "good"), p.environment !== "Production" && tag("測試付款")),
     ]), "還沒有付款")),
+    s.coins && [
+      h("h2", {}, "印花"),
+      h("p", { class: "note" }, "打卡、任務和廣告賺的，不能儲值，所以不算收入。不含自己人。"),
+      s.coins.held.length > 0 && section("碎片太多，等你決定", "換印花時先給了 500 個碎片的份，其他的留在這裡。看起來正常就全部換給玩家",
+        table(["玩家", "#原本的碎片", "#還沒換的", ""], s.coins.held.map((p) => {
+          const decide = (keep) => () => confirmChange({
+            title: keep ? "全部換成印花" : "不換",
+            body: h("p", {}, keep ? `${p.nickname ?? p.player_id} 會再拿到 ${number(p.held * 10)} 印花。` : `${p.nickname ?? p.player_id} 剩下的 ${number(p.held)} 個碎片不換，不能復原。已經換的不會收回。`),
+            button: keep ? "換給玩家" : "不換", danger: !keep, op: "review_fragments", input: { player_id: p.player_id, keep },
+          });
+          return [playerLink(p.player_id, p.nickname), number(p.converted), number(p.held),
+            h("div", { class: "row" }, h("button", { type: "button", onclick: decide(true) }, "換"), h("button", { type: "button", class: "danger", onclick: decide(false) }, "不換"))];
+        }), "")),
+      h("div", { class: "two" },
+        section("從哪裡來、花到哪裡", null, table(["項目", "#人數", "#最近 7 天", "#全部"], s.coins.reasons.map((r) =>
+          [words.coin(r.reason), number(r.people), number(r.recent), number(r.total)]), "還沒有人拿到印花")),
+        section("用印花換最多的", null, table(["商品", "#賣出", "#印花"], s.coins.items.map((i) => [words.good(i.item), number(i.sold), number(i.coins)]), "還沒有人用印花買東西"))),
+    ],
+  ].flat();
+}
+
+const drawTypes = { new: "新地點", old: "去過的", again: "看廣告再抽", board: "戳戳樂" };
+const drawGames = { wheel: "輪盤", goldfish: "撈金魚", scratch: "刮刮樂", gacha: "扭蛋機", punch: "戳戳樂", auto: "自動抽" };
+async function drawsPage() {
+  const s = await api.read("draws");
+  const c = s.settings;
+  const share = (list, index) => {
+    const total = list.reduce((sum, n) => sum + n, 0);
+    return total ? `${(list[index] / total * 100).toFixed(1)}%` : "—";
+  };
+  const set = { new: c.new, old: c.old, again: [0, ...c.new.slice(1)], board: [...c.board, 0] };
+  const edit = () => {
+    const inputs = {};
+    const row = (key, name, parts) => {
+      const list = [c[key]].flat();
+      inputs[key] = list.map((value, index) => h("input", {
+        type: "number", min: 0, step: 1, required: true, value, id: `${key}${index}`, "aria-label": parts ? `${name}，${parts[index]}` : name,
+      }));
+      return [h("label", { for: `${key}0` }, name), parts
+        ? h("div", { class: "shares" }, inputs[key].map((input, index) => h("div", {}, h("small", {}, parts[index]), input)))
+        : inputs[key]];
+    };
+    const kinds = ["沒中", "印花", "道具", "大獎"];
+    editDialog("修改抽獎機率", "save_draws", [
+      h("p", { class: "note" }, "填的是份數，不是百分比：四個數字加起來就是全部。存檔後下一次抽獎馬上用新的，App 裡的「機率」也會跟著改。戳戳樂要等玩家換新的一張。"),
+      row("new", "新地點", kinds), row("old", "去過的地點", kinds), row("board", "戳戳樂 36 格", kinds.slice(0, 3)),
+      row("rarity", "道具稀有度", ["N", "R", "SR", "SSR"]), row("big", "大獎稀有度", ["SR", "SSR"]),
+      row("times", "印花一份幾個（一次給 1 到 6 份）", ["新地點", "去過的"]),
+      row("luck", "連續幾次沒中，下一次一定中"), row("dry", "新地點連續幾次沒道具，下一次一定有"),
+      row("starter", "新玩家前幾次一定中"), row("per_day", "一天最多抽幾次"), row("ads_per_day", "一天最多看廣告再抽幾次"),
+    ], () => ({
+      from: s.updated_at,
+      ...Object.fromEntries(Object.entries(inputs).map(([key, list]) => {
+        const numbers = list.map((input) => Number(input.value));
+        return [key, Array.isArray(c[key]) ? numbers : numbers[0]];
+      })),
+    }), "機率改好了");
+  };
+  return [
+    h("p", { class: "note" }, "最近 30 天，不含自己人。括號裡是設定的機率；新玩家保底和幸運值會讓中獎比設定的多一點。"),
+    table(["種類", "#抽了", "#沒中", "#印花", "#道具", "#大獎"], s.results.map((r) => [
+      drawTypes[r.type], number(r.draws),
+      ...["miss", "coins", "item", "big"].map((kind, index) =>
+        `${share([r.miss, r.coins, r.item, r.big], index)}（${share(set[r.type], index)}）`),
+    ]), "還沒有人抽過"),
+    h("div", { class: "row" }, h("button", { type: "button", onclick: edit }, "修改機率")),
+    facts([
+      ["還沒抽的", number(s.waiting)], ["一天最多", `${number(c.per_day)} 次，廣告再抽 ${number(c.ads_per_day)} 次`],
+      ["保底", `連續 ${c.luck} 次沒中，下一次一定中；新地點連續 ${c.dry} 次沒道具，下一次一定有`],
+      ["上次修改", moment(s.updated_at)],
+    ]),
+    h("div", { class: "two" },
+      section("每天", null, table(["日期", "#人數", "#抽了", "#中獎", "#道具", "#再抽", "#印花"], s.days.map((d) =>
+        [d.day, number(d.people), number(d.draws), number(d.won), number(d.items), number(d.again), number(d.coins)]), "還沒有人抽過")),
+      section("玩哪一種", null, table(["玩法", "#次數"], s.games.map((g) => [drawGames[g.game], number(g.draws)]), "還沒有人抽過"))),
   ];
 }
 
@@ -540,12 +655,109 @@ async function systemPage() {
   ];
 }
 
+const modes = { open: "正常營運", notice: "已預告", down: "維護中" };
+async function maintenancePage() {
+  const s = await api.read("maintenance");
+  const past = s.ends_at && new Date(s.ends_at) < new Date();
+  /** Everything stays as it is, except what this form changes. */
+  const save = (change) => ({
+    from: s.mode, mode: s.mode, shop_closed: s.shop_closed, reason: s.reason, note: s.note, min_ios: s.min_ios,
+    starts_at: s.starts_at, ends_at: s.ends_at, ...change,
+  });
+  const timeField = (id, name, value) => {
+    const input = h("input", { type: "datetime-local", id, required: true, value: value ? fieldTime(value) : "" });
+    return { nodes: [h("label", { for: id }, name), input], value: () => fromField(input.value, "00") };
+  };
+  const wording = () => {
+    const reason = h("select", { id: "reason" }, Object.entries(maintenanceReasons).map(([key, text]) =>
+      h("option", { value: key, selected: key === s.reason }, text)));
+    const note = h("input", { type: "text", id: "note", maxlength: 120, value: s.note ?? "" });
+    return {
+      nodes: [h("label", { for: "reason" }, "玩家看到的說明（會翻成四種語言）"), reason,
+        h("label", { for: "note" }, "再加一句（不一定要填，只有看中文的玩家會看到）"), note],
+      values: () => ({ reason: reason.value, note: note.value.trim() }),
+    };
+  };
+  const soon = new Date(Math.ceil(Date.now() / 1800_000) * 1800_000);
+  const later = new Date(soon.getTime() + 3600_000);
+  const announce = () => {
+    const starts = timeField("starts", "幾點開始（台灣時間）", s.mode === "notice" ? s.starts_at : later);
+    const ends = timeField("ends", "預計幾點恢復（台灣時間）", s.mode === "notice" ? s.ends_at : new Date(later.getTime() + 3600_000));
+    const text = wording();
+    editDialog("預告維護", "save_maintenance", [
+      h("p", { class: "note" }, "App 最上面會多一行維護時間，玩家可以關掉。時間到了不會自動開始，要回來按「開始維護」。"),
+      starts.nodes, ends.nodes, text.nodes,
+    ], () => save({ mode: "notice", starts_at: starts.value(), ends_at: ends.value(), ...text.values() }), "預告出去了");
+  };
+  const start = () => {
+    const ends = timeField("ends", "預計幾點恢復（台灣時間）", s.mode !== "open" && !past ? s.ends_at : later);
+    const text = wording();
+    const now = s.mode === "down";
+    editDialog(now ? "修改維護內容" : "開始維護", "save_maintenance", [
+      !now && h("p", { class: "notice" }, `最近 15 分鐘有 ${number(s.playing)} 位玩家在用。開始後一分鐘內，他們都會看到維護頁。`),
+      h("p", { class: "note" }, "預計時間到了也不會自動恢復，要回來按「結束維護」。1.7 以前的 App 沒有維護頁，只會看到伺服器忙，打卡會先留在手機裡。"),
+      ends.nodes, text.nodes,
+    ], () => save({ mode: "down", starts_at: null, ends_at: ends.value(), ...text.values() }), now ? "改好了" : "維護開始了",
+      now ? {} : { button: "開始維護", danger: true });
+  };
+  const finish = (title, body, button, done) => () => confirmChange({
+    title, button, done, op: "save_maintenance", body: h("p", {}, body),
+    input: save({ mode: "open", starts_at: null, ends_at: null, note: null }),
+  });
+  const shop = () => confirmChange({
+    title: s.shop_closed ? "打開商店" : "關閉商店", button: s.shop_closed ? "打開" : "關閉", danger: !s.shop_closed,
+    done: s.shop_closed ? "商店打開了" : "商店關起來了", op: "save_maintenance",
+    body: h("p", {}, s.shop_closed ? "玩家一分鐘內就能再買東西。" : "玩家會看到「商店整理中」，打卡和其他功能照常。已經付錢的貝殼還是會進來。"),
+    input: save({ shop_closed: !s.shop_closed }),
+  });
+  const version = () => {
+    const input = h("input", { type: "text", id: "version", maxlength: 11, pattern: "\\d{1,3}(\\.\\d{1,3}){1,2}", placeholder: "例如 1.7", value: s.min_ios ?? "" });
+    editDialog("最舊可以用的 iPhone 版本", "save_maintenance", [
+      h("p", { class: "note" }, "比這個舊的 App 會看到「請更新」，按了去 App Store。先確認 App Store 上已經有新版。留空就不限制。1.7 以前的 App 不認得這個設定。"),
+      h("label", { for: "version" }, "版本"), input,
+    ], () => save({ min_ios: input.value.trim() }), "改好了");
+  };
+  const button = (text, onclick, kind) => h("button", { type: "button", class: kind, onclick }, text);
+  return [
+    s.mode === "down" ? h("p", { class: "notice" }, past ? "維護中，已經超過預計的時間" : "維護中，玩家現在進不去")
+      : h("p", { class: "notice good" }, s.mode === "notice" ? "正常營運，已經預告維護" : "正常營運"),
+    facts([
+      ["狀態", modes[s.mode]],
+      s.down_since && ["開始維護", moment(s.down_since)],
+      s.mode === "notice" && ["預告開始", moment(s.starts_at)],
+      s.mode !== "open" && ["預計恢復", moment(s.ends_at)],
+      s.mode !== "open" && ["說明", [maintenanceReasons[s.reason], s.note].filter(Boolean).join(" ")],
+      ["15 分鐘內有在用的玩家", number(s.playing)],
+    ]),
+    h("div", { class: "row wrap" },
+      s.mode === "down"
+        ? [button("結束維護", finish("結束維護", "玩家一分鐘內就能回來，存在手機裡的打卡會自動送出。", "結束維護", "維護結束了"), "primary"), button("改時間或文字", start)]
+        : [button("開始維護", start, "danger"), button(s.mode === "notice" ? "改預告" : "預告維護", announce),
+          s.mode === "notice" && button("取消預告", finish("取消預告", "App 最上面那一行會不見。", "取消預告", "預告取消了"))]),
+    h("p", { class: "note" }, "維護中還是可以打開 App 的，只有標成「自己人」的帳號和後台管理員。今天有維護的話，玩家的連續打卡不會因為今天斷掉。"),
+    me.features.shop && section("商店", null, h("p", {}, s.shop_closed ? tag("整理中", "warn") : tag("營業中", "good")),
+      h("div", { class: "row" }, button(s.shop_closed ? "打開商店" : "關閉商店", shop, !s.shop_closed && "danger"))),
+    section("最舊可以用的版本", null, h("p", {}, s.min_ios ? `iPhone ${s.min_ios}` : "不限制"), h("div", { class: "row" }, button("修改", version))),
+  ];
+}
+const maintenanceReasons = {
+  update: "我們在更新站滿台灣，很快就好。",
+  repair: "我們在修一個問題，修好就開門。",
+  data: "我們在整理資料，你的章和道具都還在。",
+};
+
 function logDetail({ action, detail: d }) {
   switch (action) {
     case "give_shells": return `${d.amount > 0 ? "+" : ""}${d.amount} 貝殼，${d.note}`;
+    case "give_coins": return `${d.amount > 0 ? "+" : ""}${d.amount} 印花，${d.note}`;
+    case "review_fragments": return `${d.fragments} 個碎片，${d.keep ? "換成印花" : "不換"}`;
     case "exclude_player": return d.excluded ? "標成自己人" : "取消自己人";
     case "review": return `${{ nickname: "暱稱", comment: "心得", note: "留言" }[d.kind]}，${d.keep ? "沒問題" : "移除"}`;
     case "save_event": return `${d.enabled ? "開放" : "關閉"}，${date(d.starts_at)} 到 ${date(d.ends_at)}`;
+    case "save_maintenance": return [d.from === d.mode ? modes[d.mode] : `${modes[d.from]} → ${modes[d.mode]}`,
+      d.mode !== "open" && `預計 ${moment(d.ends_at)} 恢復`, d.shop_closed && "商店關閉", d.min_ios && `最舊 ${d.min_ios}`].filter(Boolean).join("，");
+    case "save_draws": return Object.keys(d.after).filter((key) => String(d.before[key]) !== String(d.after[key]))
+      .map((key) => `${key} ${d.before[key]} → ${d.after[key]}`).join("；") || "沒有改變";
     case "save_coupon": return `${d.merchant}，${d.new ? "新增" : "修改"}，${d.enabled ? "開放" : "關閉"}`;
     default: return "";
   }
@@ -570,6 +782,8 @@ const pages = {
   events: ["活動", eventsPage],
   coupons: ["優惠券", couponsPage],
   shop: ["商店", shopPage],
+  draws: ["抽獎", drawsPage],
+  maintenance: ["維護", maintenancePage],
   system: ["系統", systemPage],
   log: ["紀錄", logPage],
 };
@@ -587,11 +801,11 @@ async function refresh() {
     const content = name === "player" && code ? await playerPage(code) : await pages[current][1]();
     if (mine !== turn) return;
     const waiting = me.waiting.nicknames + me.waiting.comments + me.waiting.notes;
-    const main = h("main", {}, name !== "player" && h("h1", {}, pages[current][0]), content);
+    const main = h("main", {}, me.down && current !== "maintenance" && h("p", { class: "notice" }, h("a", { href: "#maintenance" }, "維護中，玩家現在進不去")), name !== "player" && h("h1", {}, pages[current][0]), content);
     root.replaceChildren(
       h("header", {},
         h("div", { class: "brand" }, seal(), h("strong", {}, "站滿台灣後台")),
-        h("nav", { "aria-label": "後台" }, Object.entries(pages).filter(([key]) => key !== "shop" || me.features.shop).map(([key, [title]]) =>
+        h("nav", { "aria-label": "後台" }, Object.entries(pages).filter(([key]) => !["shop", "draws", "maintenance"].includes(key) || me.features[key]).map(([key, [title]]) =>
           h("a", { href: `#${key}`, "aria-current": key === current && "page" }, title, key === "reports" && waiting > 0 && h("b", { class: "count" }, waiting)))),
         h("button", { type: "button", class: "out", onclick: async () => (await api.signOut(), signInPage()) }, "登出")),
       main);

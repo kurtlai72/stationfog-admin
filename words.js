@@ -1,3 +1,5 @@
+import { items } from "./goods.js?v=56cff4d032f9";
+
 // What the codes on the server are called here.
 const pick = (table) => (code) => table[code] ?? code;
 
@@ -26,12 +28,13 @@ export const placement = pick({
   place_book: "收藏夾橫幅",
   journey_list: "行程橫幅",
   gold_ticket: "金色車票",
+  draw_again: "再抽一次",
   collection_tip: "收集提示",
   walking_radar: "散步雷達",
   stamp_silhouette: "章的剪影",
   daily_gift: "每日禮物",
   streak_rescue: "補救連續天數",
-  fragments: "拿碎片",
+  fragments: "拿印花",
   pet_snack: "寵物點心",
   plant_water: "遠方澆水",
   telescope: "望遠鏡",
@@ -53,8 +56,13 @@ export const action = pick({
   exclude_player: "設定自己人",
   reset_nickname: "清空暱稱",
   give_shells: "調整貝殼",
+  give_coins: "調整印花",
+  send_mail: "寄信送印花",
+  review_fragments: "處理太多的碎片",
   save_event: "修改活動",
+  save_draws: "修改抽獎機率",
   save_coupon: "儲存優惠券",
+  save_maintenance: "維護設定",
 });
 const pets = {
   ragdoll: "布偶貓",
@@ -65,26 +73,28 @@ const goods = {
   telescope: "望遠鏡 1 小時",
   lantern: "提燈 1 小時",
   support: "後台調整",
-  H32: "珍珠貝殼髮夾",
-  H33: "黑熊耳毛帽",
-  H34: "雨滴漁夫帽",
-  T34: "海浪毛衣",
-  T35: "蝴蝶結襯衫",
-  J21: "雲朵羊羔外套",
-  J22: "奶油黃牛角釦大衣",
-  B23: "蛋糕裙",
-  B24: "奶茶色針織寬褲",
-  S22: "小熊絨毛拖鞋",
-  G18: "海龜斜背包",
-  P42: "藍鵲風箏",
+  snack: "寵物點心",
+  mail: "信箱領取",
 };
 export function good(code) {
   if (code.startsWith("seed:")) return `種子 ${code.slice(5)}`;
   if (code.startsWith("pet:")) return pets[code.slice(4)] ?? code;
   const pack = code.match(/shells\.(\d+)$/);
-  return pack ? `儲值 ${pack[1]} 貝殼` : goods[code] ?? code;
+  return pack ? `儲值 ${pack[1]} 貝殼` : goods[code] ?? items[code] ?? code;
 }
 export const ledger = pick({ topup: "儲值", refund: "退款", purchase: "購買", gift: "後台調整" });
+export const coin = pick({
+  checkin: "打卡",
+  task: "完成任務",
+  level: "升級",
+  duplicate: "重複的道具",
+  plant: "種出植物",
+  ad: "看廣告",
+  convert: "碎片換印花",
+  draw: "抽獎",
+  purchase: "購買",
+  gift: "後台調整",
+});
 /** Prices in Taiwan. Other countries pay close to it. */
 export const packPrice = { 30: 30, 95: 90, 185: 170, 370: 330, 1150: 990 };
 export const job = pick({
@@ -107,9 +117,10 @@ export const job = pick({
   "stationfog-room-note-reports": "清掉舊留言檢舉",
   "stationfog-stamp-owners": "章的擁有人數",
   "stationfog-player-devices": "清掉舊手機型號",
+  "stationfog-mails": "清掉舊信件",
 });
 /** Apple's codes, from Xcode's `simctl list devicetypes`. Others show as they are. */
-export const phone = pick({
+const phoneNames = pick({
   "iPhone19,4": "iPhone Duo",
   "iPhone19,3": "iPhone 18 Pro Max",
   "iPhone19,2": "iPhone 18 Pro",
@@ -148,3 +159,7 @@ export const phone = pick({
   "iPhone11,4": "iPhone XS Max",
   "iPhone11,2": "iPhone XS",
 });
+/** iPhone99 codes are on no iPhone that is sold. Other developers see them too and
+ * believe they are Apple's own test devices; Apple has not said so. */
+export const phone = (code) =>
+  /^iPhone99,/.test(code) ? `可能是 Apple 內部裝置（${code}）` : phoneNames(code);
